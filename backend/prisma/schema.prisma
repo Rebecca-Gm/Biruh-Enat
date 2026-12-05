@@ -1,0 +1,194 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  SCREENER
+  CASE_WORKER
+  ORG_ADMIN
+  AUDIT_ADMIN
+  PLATFORM_ADMIN
+}
+
+enum CaseStatus {
+  RECEIVED
+  INITIAL_SCREENING
+  ASSIGNED
+  SUPPORT_IN_PROGRESS
+  RESOLVED
+  CLOSED
+}
+
+enum Priority {
+  STANDARD
+  ELEVATED
+  URGENT
+}
+
+// NOTE: no IP, user-agent or device fields exist on purpose (BR-ANON-04).
+model Report {
+  id               String     @id @default(uuid())
+  reference        String     @unique
+  secretHash       String
+  idempotencyHash  String     @unique
+  organizationId   String     @default("demo-org")
+  mode             String     @default("ANONYMOUS")
+  status           CaseStatus @default(RECEIVED)
+  awaitingReporter Boolean    @default(false)
+
+  // Set ONLY by trained staff (never automatically)
+  priority           Priority?
+  priorityReasonCode String?
+  priorityById       String?
+  prioritySetAt      DateTime?
+
+  // Reporter-typed flag, shown "as reported"
+  flagUserUrgent Boolean @default(false)
+  incomplete     Boolean @default(false)
+
+  closureReason  String?
+  closureMessage String?
+
+  assignedToId String?
+  assignedTo   Staff?  @relation("Assigned", fields: [assignedToId], references: [id])
+
+  relationship   String?
+  categories     String[]
+  onlineSubtypes String[]
+  stillHappening String?
+  dateMode       String?
+  dateValue      String?
+  region         String?
+  onlinePlatform String?
+  descriptionEnc String?
+  helpWanted     String[]
+  consentC2      Boolean  @default(false)
+
+  deletedAt DateTime?
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+
+  evidence       Evidence[]
+  messages       Message[]
+  followUps      FollowUp[]
+  semaShares     SemaShare[]
+  conflictBlocks ConflictBlock[]
+
+  @@index([status])
+  @@index([assignedToId])
+}
+
+model Evidence {
+  id               String   @id @default(uuid())
+  reportId         String
+  report           Report   @relation(fields: [reportId], references: [id], onDelete: Cascade)
+  objectKey        String
+  sizeBytes        Int
+  mimeType         String
+  serverChecksum   String
+  metadataStripped Boolean  @default(false)
+  scanResult       String   @default("CLEAN_BASIC")
+  source           String   @default("UPLOAD")
+  label            String?
+  createdAt        DateTime @default(now())
+}
+
+model Message {
+  id        String    @id @default(uuid())
+  reportId  String
+  report    Report    @relation(fields: [reportId], references: [id], onDelete: Cascade)
+  direction String // STAFF | REPORTER
+  bodyEnc   String
+  readAt    DateTime?
+  createdAt DateTime  @default(now())
+}
+
+model FollowUp {
+  id         String   @id @default(uuid())
+  reportId   String
+  report     Report   @relation(fields: [reportId], references: [id], onDelete: Cascade)
+  staffId    String
+  actionType String
+  outcome    String
+  nextStep   String?
+  createdAt  DateTime @default(now())
+}
+
+model SemaShare {
+  id         String   @id @default(uuid())
+  reportId   String
+  report     Report   @relation(fields: [reportId], references: [id], onDelete: Cascade)
+  receiptId  String   @unique
+  itemCount  Int
+  payloadEnc String
+  createdAt  DateTime @default(now())
+}
+
+model Staff {
+  id              String          @id @default(uuid())
+  username        String          @unique
+  passwordHash    String
+  role            Role
+  organizationId  String          @default("demo-org")
+  canViewEvidence Boolean         @default(false)
+  active          Boolean         @default(true)
+  createdAt       DateTime        @default(now())
+  assigned        Report[]        @relation("Assigned")
+  blocks          ConflictBlock[]
+}
+
+model ConflictBlock {
+  id        String   @id @default(uuid())
+  reportId  String
+  report    Report   @relation(fields: [reportId], references: [id], onDelete: Cascade)
+  staffId   String
+  staff     Staff    @relation(fields: [staffId], references: [id], onDelete: Cascade)
+  createdAt DateTime @default(now())
+
+  @@unique([reportId, staffId])
+}
+
+// Content-free by design: codes and IDs only (BR-AUD-01).
+model AuditEvent {
+  id         String   @id @default(uuid())
+  createdAt  DateTime @default(now())
+  actorId    String?
+  actorRole  String?
+  action     String
+  recordId   String?
+  reasonCode String?
+  detail     String?
+
+  @@index([createdAt])
+}
+
+model ServiceEntry {
+  id              String   @id @default(uuid())
+  name            String
+  categories      String[]
+  region          String?
+  hours           String?
+  languages       String[]
+  cost            String?
+  accessibility   String?
+  contactInfo     String?
+  acceptsReferrals Boolean @default(false)
+  source          String
+  verifiedDate    DateTime
+  stewardName     String
+  isDemo          Boolean  @default(true)
+}
+
+// Empty by default. Only stakeholder-verified entries may be added (C-05).
+model EmergencyContact {
+  id           String   @id @default(uuid())
+  label        String
+  contact      String
+  source       String
+  verifiedDate DateTime
+}
