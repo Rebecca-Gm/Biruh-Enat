@@ -7,6 +7,7 @@ import helmet from 'helmet';
 import { AppModule } from './app.module';
 
 export async function configure(app: any) {
+  app.getHttpAdapter().getInstance().set('trust proxy', 1); // <-- add this line
   app.use(helmet());
   app.use(json({ limit: '15mb' })); // SEMA share packages may carry base64 files
   app.use((_req: any, res: any, next: any) => {
